@@ -308,6 +308,32 @@ FocusScope {
     // return buttons); during a title left/right seek,
     // LB/RB skip chapters. Start opens the disc menu (a Blu-ray's pop-up
     // menu), View the title menu (a Blu-ray's top menu).
+    // A Blu-ray pop-up menu opened with Start, over the film: B closes it.
+    // Any other Blu-ray menu (the main menu; BD-J discs run theirs as an
+    // ordinary title, so libdiscnav can't tell it from a pop-up) asks
+    // before leaving instead.
+    property bool popupOpen: false
+    Connections {
+        target: root.nav
+        function onInMenuChanged() {
+            if (!root.nav.inMenu)
+                root.popupOpen = false
+        }
+    }
+
+    function navBack() {
+        if (nav.format === "bluray") {
+            if (popupOpen) {
+                popupOpen = false
+                nav.action("back")
+            } else {
+                leaveConfirm.open()
+            }
+        } else if (!nav.action("back")) {
+            leaveConfirm.open()
+        }
+    }
+
     function navKey(key) {
         if (nav.inMenu) {
             switch (key) {
@@ -318,7 +344,7 @@ FocusScope {
             case Qt.Key_Return:
             case Qt.Key_Enter: nav.action("activate"); return true
             case Qt.Key_Escape:
-            case Qt.Key_Back: if (!nav.action("back")) leaveConfirm.open(); return true
+            case Qt.Key_Back: navBack(); return true
             }
         } else {
             switch (key) {
@@ -332,7 +358,15 @@ FocusScope {
             return false // episodes without menus: Start is the track picker, as ever
         const bluray = nav.format === "bluray"
         switch (key) { // leaving a title: keep its position first
-        case Qt.Key_Menu: saveResume(); nav.action(bluray ? "popup" : "menu"); return true
+        case Qt.Key_Menu:
+            saveResume()
+            if (bluray) {
+                // over the film it opens the pop-up; in a menu, closes it
+                const opening = !nav.inMenu
+                popupOpen = nav.action("popup") && opening
+            } else
+                nav.action("menu")
+            return true
         case Qt.Key_TopMenu: saveResume(); nav.action(bluray ? "menu" : "title"); return true
         }
         return false
