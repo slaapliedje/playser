@@ -44,8 +44,11 @@ public:
     // assumes them to be in.
     enum class Transfer { Sdr, Pq, Hlg };
 
-    // options: extra "name=value" mpv options (testing)
-    explicit Mpv(bool fullscreen, const QStringList &options = {}, QObject *parent = nullptr);
+    // options: extra "name=value" mpv options (testing). embedded: no
+    // window of mpv's own; video is drawn into the desktop UI's window
+    // through the render API (MpvVideoItem), without HDR output.
+    explicit Mpv(bool fullscreen, const QStringList &options = {}, bool embedded = false,
+                 QObject *parent = nullptr);
     ~Mpv() override;
 
     // Sets options (e.g. bluray-device), then loads url, starting at
@@ -94,6 +97,10 @@ public:
     // glasses take PCM, so passthrough is off meanwhile.
     void setGlassesAudio(const QString &card);
     void screenshot(const QString &path);
+    // drawn through the render API (MpvVideoItem)
+    bool embedded() const { return m_embedded; }
+    // embedded: MpvVideoItem has a render context, so files can load
+    Q_INVOKABLE void setRenderReady();
 
     bool paused() const { return m_paused; }
     bool idle() const { return m_idle; }
@@ -118,7 +125,7 @@ public:
     // output; disc menus stop it on purpose (still frames), so DiscNav turns
     // it off while it plays.
     void setStallCheck(bool on) { m_stallCheck = on; }
-    // for registering stream protocols (mpv/stream_cb.h)
+    // for registering stream protocols (mpv/stream_cb.h) and the render API
     mpv_handle *handle() const { return m_mpv; }
     Transfer transfer() const { return m_transfer; }
 
@@ -180,6 +187,9 @@ private:
     QSize m_osdSize;    // one eye's view
     QRect m_videoRect;
     bool m_fullscreen = false; // asked for at startup
+    bool m_embedded = false;
+    bool m_renderReady = false;
+    QList<QVariantList> m_pendingLoads;
     QSize m_sbsSize;
     bool m_stereoVideo = false;
     bool m_baseRight = false;

@@ -554,6 +554,30 @@ headsets, VITURE XR glasses.
 - **VR headsets** (stretch): a virtual cinema screen through OpenXR
   (SteamVR / Monado), separate from the output modes above.
 
+### Phase 5b — Desktop interface (before Flathub; decided 2026-12-13)
+A second interface for use outside Game Mode, sharing everything below the UI
+(DiscMonitor, DiscIndex, DiscNav, Mpv, Plex/Jellyfin, SystemCheck, resume).
+- **Look:** a native KDE app built with Kirigami (in the KDE runtime):
+  resizable window, sidebar (Discs / Library / Files / Setup), toolbar with
+  search, right-click menus, Plasma's theme. Mouse and keyboard first; a
+  gamepad still works.
+- **Choosing:** automatic — the Game Mode UI under gamescope / Steam Big
+  Picture (`SteamDeck`/`gamescope` environment), the desktop UI otherwise —
+  with a setting and `--ui=gamemode|desktop` to force either.
+- **Playback:** in the window, fullscreen with F / double-click. A mouse
+  control bar (seek bar with chapter marks, play/pause, volume, tracks,
+  chapters, disc menu); clicking a Blu-ray/DVD menu button selects it
+  (libbluray mouse select, DVD highlight hit test).
+- **Rendering:** the Game Mode path (mpv owns the window) can't be embedded
+  in another window on Wayland, so the desktop UI uses libmpv's render API
+  into a Qt Quick item, as Haruna does. Disc-menu overlays still come through
+  mpv. The render API can't output HDR, so HDR video is tone-mapped in the
+  window; fullscreen HDR hands playback to the Game Mode player window.
+- Steps: 1. UI selection + Kirigami shell with the existing screens' data
+  (disc list, library, files, setup). 2. Render-API video item and the mouse
+  control bar. 3. Mouse in disc menus. 4. Fullscreen HDR hand-off. 5. Desktop
+  file, icon and metainfo screenshots for both interfaces.
+
 ### Phase 6 — Distribution
 Flatpak on GitHub releases, Steam artwork (drawn, see Phase 1) + Steam Input template, then
 Flathub submission.

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <utility>
 #include <mpv/client.h>
 
 namespace {
@@ -138,8 +139,8 @@ Mpv::Transfer transferOf(const QVariantMap &videoParams)
 
 } // namespace
 
-Mpv::Mpv(bool fullscreen, const QStringList &options, QObject *parent)
-    : QObject(parent), m_fullscreen(fullscreen)
+Mpv::Mpv(bool fullscreen, const QStringList &options, bool embedded, QObject *parent)
+    : QObject(parent), m_fullscreen(fullscreen), m_embedded(embedded)
 {
     m_mpv = mpv_create();
     if (!m_mpv)
@@ -151,18 +152,26 @@ Mpv::Mpv(bool fullscreen, const QStringList &options, QObject *parent)
         mpv_set_option_string(m_mpv, "msg-level", "all=v");
     }
     mpv_set_option_string(m_mpv, "config", "no");
-    mpv_set_option_string(m_mpv, "vo", "gpu-next");
-    // HDR10 passthrough to gamescope/the compositor (spike 0c)
-    mpv_set_option_string(m_mpv, "target-colorspace-hint", "yes");
-    mpv_set_option_string(m_mpv, "hwdec", "auto-safe");
-    mpv_set_option_string(m_mpv, "force-window", "yes");
-    mpv_set_option_string(m_mpv, "idle", "yes");
-    mpv_set_option_string(m_mpv, "keep-open", "no");
-    mpv_set_option_string(m_mpv, "fullscreen", fullscreen ? "yes" : "no");
-    mpv_set_option_string(m_mpv, "geometry", "1280x720");
-    mpv_set_option_string(m_mpv, "keepaspect-window", "no");
-    mpv_set_option_string(m_mpv, "title", "Playser");
-    mpv_set_option_string(m_mpv, "cursor-autohide", "always");
+    if (embedded) {
+        // drawn by MpvVideoItem into the desktop UI's window
+        mpv_set_option_string(m_mpv, "vo", "libmpv");
+        mpv_set_option_string(m_mpv, "hwdec", "auto-safe");
+        mpv_set_option_string(m_mpv, "idle", "yes");
+        mpv_set_option_string(m_mpv, "keep-open", "no");
+    } else {
+        mpv_set_option_string(m_mpv, "vo", "gpu-next");
+        // HDR10 passthrough to gamescope/the compositor (spike 0c)
+        mpv_set_option_string(m_mpv, "target-colorspace-hint", "yes");
+        mpv_set_option_string(m_mpv, "hwdec", "auto-safe");
+        mpv_set_option_string(m_mpv, "force-window", "yes");
+        mpv_set_option_string(m_mpv, "idle", "yes");
+        mpv_set_option_string(m_mpv, "keep-open", "no");
+        mpv_set_option_string(m_mpv, "fullscreen", fullscreen ? "yes" : "no");
+        mpv_set_option_string(m_mpv, "geometry", "1280x720");
+        mpv_set_option_string(m_mpv, "keepaspect-window", "no");
+        mpv_set_option_string(m_mpv, "title", "Playser");
+        mpv_set_option_string(m_mpv, "cursor-autohide", "always");
+    }
     mpv_set_option_string(m_mpv, "input-default-bindings", "no");
     mpv_set_option_string(m_mpv, "osc", "no");
     mpv_set_option_string(m_mpv, "osd-level", "0");
@@ -191,9 +200,11 @@ Mpv::Mpv(bool fullscreen, const QStringList &options, QObject *parent)
     // "no target node available": the audio output is busy (onAudioOutputBusy)
     mpv_request_log_messages(m_mpv, "warn");
 
-    for (const char *key : kForwardedKeys)
-        commandAsync({ "keybind", key, QStringLiteral("script-message dp-key %1").arg(key) });
-    commandAsync({ "keybind", "CLOSE_WIN", "script-message dp-close" });
+    if (!embedded) {
+        for (const char *key : kForwardedKeys)
+            commandAsync({ "keybind", key, QStringLiteral("script-message dp-key %1").arg(key) });
+        commandAsync({ "keybind", "CLOSE_WIN", "script-message dp-close" });
+    }
 
     mpv_observe_property(m_mpv, PropPause, "pause", MPV_FORMAT_FLAG);
     mpv_observe_property(m_mpv, PropIdle, "idle-active", MPV_FORMAT_FLAG);
@@ -270,7 +281,22 @@ void Mpv::stop()
 
 void Mpv::command(const QVariantList &args)
 {
+    // embedded: mpv gives up on video for a file loaded before there's a
+    // render context, so files wait for MpvVideoItem's first frame
+    if (m_embedded && !m_renderReady && args.value(0).toString() == u"loadfile") {
+        m_pendingLoads.append(args);
+        return;
+    }
     commandAsync(args);
+}
+
+void Mpv::setRenderReady()
+{
+    if (m_renderReady)
+        return;
+    m_renderReady = true;
+    for (const QVariantList &args : std::exchange(m_pendingLoads, {}))
+        commandAsync(args);
 }
 
 void Mpv::commandAsync(const QVariantList &args, quint64 replyId)
@@ -329,7 +355,7 @@ void Mpv::setOverlayEyes(int id, const QImage &left, const QImage &right, const 
 
 void Mpv::setSideBySide(const QSize &size)
 {
-    if (size == m_sbsSize)
+    if (size == m_sbsSize || m_embedded)
         return;
     m_sbsSize = size;
     if (sideBySide()) {

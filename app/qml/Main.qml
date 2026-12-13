@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import QtCore
 import Playser
 
 // Root of the UI. It is rendered off-screen and composited by mpv over the
@@ -17,141 +16,54 @@ FocusScope {
             player.close()
     }
 
-    // --play: a file or URL without going through a drive
+    // --play, --play-menu, --play-playlists (testing)
     function playUrl(url) {
         setup.visible = false
-        player.play({ url: url, label: url.split("/").pop() })
+        session.playUrl(url)
     }
-
-    // --play-menu: a disc, image or folder through its menus
     function playMenu(path) {
         setup.visible = false
-        system.stopUhdChecks() // MakeMKV needs the drive to itself, as for Play
-        player.playMenu({ device: path, label: path.split("/").pop() })
+        session.playMenu(path)
     }
-
-    // --play-playlists: a Blu-ray's playlists as episodes ("/dev/sr0:12,10")
     function playPlaylists(arg) {
         setup.visible = false
-        system.stopUhdChecks()
-        const i = arg.lastIndexOf(":")
-        const path = arg.slice(0, i)
-        player.play({ device: path, kind: "bluray", label: path.split("/").pop() },
-                    arg.slice(i + 1).split(",").map(n => ({ url: "bd://mpls/" + n, title: "Playlist " + n })))
+        session.playPlaylists(arg)
     }
 
     // scale the 10-foot UI from a 1080p design size
     Binding { target: Theme; property: "scale"; value: Math.min(root.width / 1920, root.height / 1080) }
     Binding { target: Theme; property: "buttonStyle"; value: root.gamepad.style }
 
-    DiscMonitor { id: discs }
-    // signed in before: find the servers now, so the libraries open at once
-    PlexClient {
-        id: plex
-        Component.onCompleted: if (signedIn) start()
+    Session {
+        id: session
+        mpv: root.mpv
+        player: player
+        onSetupNeeded: root.showSetup()
+        onDiscPageNeeded: drive => discScreen.open(drive)
     }
-    JellyfinClient {
-        id: jellyfin
-        Component.onCompleted: if (signedIn) start()
-    }
-    function libraryServer(name) {
-        return name === "plex" ? plex : name === "jellyfin" ? jellyfin : null
-    }
+    readonly property DiscMonitor discs: session.discs
+    readonly property MediaServer plex: session.plex
+    readonly property MediaServer jellyfin: session.jellyfin
+    readonly property SystemCheck system: session.system
 
-    // A disc through its menus. A Blu-ray's are opened from its mount
-    // (DiscMonitor.ensureMounted); if it won't mount, the film plays.
-    property var menuDrive: null
-    function openMenus(drive) {
-        // a folder or image needs no mounting
-        if (drive.kind !== "bluray" || drive.file) {
-            player.playMenu(drive)
-            return
-        }
-        menuDrive = drive
-        discs.ensureMounted(drive)
-    }
-    Connections {
-        target: discs
-        function onMounted(device, mountPoint) {
-            const d = root.menuDrive
-            if (!d || d.device !== device)
-                return
-            root.menuDrive = null
-            player.playMenu(d, mountPoint)
-        }
-        function onMountFailed(device) {
-            const d = root.menuDrive
-            if (!d || d.device !== device)
-                return
-            root.menuDrive = null
-            player.play(d)
-        }
-    }
-    DiscNav { id: nav; mpv: root.mpv }
     // 3D glasses connected: a 3D logo, standing out of the screen in 3D mode
     StereoBadge { mpv: root.mpv; shown: home.visible && root.mpv.stereoDisplay }
-    SystemCheck { id: system }
-    // the disc d was taken out of its drive (swapping discs takes it out
-    // first)
-    function discGone(d) {
-        if (!d || !d.device)
-            return false
-        const now = discs.drives.find(x => x.device === d.device)
-        return !!now && !now.hasMedia // not found: an image or folder
-    }
     Connections {
-        target: discs
+        target: root.discs
         function onDrivesChanged() {
-            // ejected while open: back home, letting go of the drive for
-            // the next disc
-            if (player.active && !player.waking && root.discGone(player.drive))
-                player.close(true)
-            if (discScreen.visible && root.discGone(discScreen.drive))
+            if (discScreen.visible && session.discGone(discScreen.drive))
                 discScreen.close()
-            if (root.discGone(root.menuDrive))
-                root.menuDrive = null
-            // a newly inserted disc lets MakeMKV say whether the drive reads 4K UHD
-            if (!player.active)
-                system.checkUhdDrives()
         }
     }
-    Settings {
-        id: settings
-        property bool setupSeen: false
-        // send Dolby/DTS to the receiver undecoded (setup screen)
-        property bool passthrough: false
-        // DVDs start with their own menus (setup screen)
-        property bool discMenus: true
-    }
-
-    // codecs sent undecoded when on; one the receiver can't take fails to
-    // open and Mpv's audio watchdog falls back to decoding
-    Binding { target: root.mpv; property: "passthrough"; value: settings.passthrough ? "ac3,eac3,dts-hd,truehd" : "" }
 
     function showSetup() {
         setup.open()
     }
 
     Component.onCompleted: {
-        // first run, or something Blu-ray playback needs went missing
-        if (!settings.setupSeen || (system.opticalDrives > 0 && !system.ready))
+        if (session.setupWanted())
             showSetup()
     }
-
-    // going to sleep mid-film: paused, its place kept (and told to the
-    // media server), and opened there again on waking
-    SleepWatcher {
-        onSleeping: {
-            player.sleep()
-            const server = player.active && player.drive ? root.libraryServer(player.drive.library) : null
-            if (server && !player.opening && player.entry.itemId)
-                server.report(player.entry.itemId, "paused", root.mpv.position, root.mpv.duration)
-        }
-        onWoke: player.wake()
-    }
-
-    // Steam's Game Mode screensaver would otherwise cover the film
-    ScreenSaverInhibitor { inhibited: player.active && !root.mpv.paused }
 
     Rectangle {
         anchors.fill: parent
@@ -163,18 +75,18 @@ FocusScope {
         id: home
         anchors.fill: parent
         visible: !player.active
-        monitor: discs
-        check: system
-        plex: plex
-        jellyfin: jellyfin
+        monitor: root.discs
+        check: root.system
+        plex: root.plex
+        jellyfin: root.jellyfin
         stereoDisplay: root.mpv.stereoDisplay
         focus: !player.active
         onSetupRequested: root.showSetup()
         onFilesRequested: filesScreen.open()
-        onLibraryRequested: server => (server === plex ? plexScreen : jellyfinScreen).open()
+        onLibraryRequested: server => (server === root.plex ? plexScreen : jellyfinScreen).open()
         onPlayRequested: drive => {
             root.returnTo = null
-            root.start(drive)
+            session.start(drive)
         }
     }
 
@@ -187,42 +99,13 @@ FocusScope {
             home.forceActiveFocus()
     }
 
-    // a disc, or a video, disc folder or image from the file browser
-    // (drive.file): its page if there's a choice to make, else play it
-    function start(drive) {
-        if (!drive.file)
-            system.stopUhdChecks() // MakeMKV needs the drive to itself
-        // a Blu-ray can't play without MakeMKV, nor a 4K disc without a
-        // drive it can read them with: say why instead of failing (a
-        // folder or image may be decrypted already: let it try)
-        if (drive.kind === "bluray" && !drive.file) {
-            system.refresh()
-            const uhd = system.uhdDrives[drive.device] || {}
-            if (!system.ready || (drive.disc && drive.disc.format === "UHD" && uhd.state === "no")) {
-                root.showSetup()
-                return
-            }
-        }
-        const episodes = drive.disc && drive.disc.episodes ? drive.disc.episodes : []
-        const extras = drive.disc && drive.disc.extras ? drive.disc.extras : []
-        const resume = Resume.get(drive.contentHash || drive.label)
-        // with disc menus off, the disc's page still offers its menu
-        const menus = drive.kind === "dvd" || drive.kind === "bluray"
-        if (episodes.length > 1 || extras.length || resume || (menus && !settings.discMenus))
-            discScreen.open(drive)
-        else if (menus && settings.discMenus)
-            root.openMenus(drive) // a disc starts with its own menus
-        else
-            player.play(drive)
-    }
-
     FilesScreen {
         id: filesScreen
         anchors.fill: parent
         onPlayRequested: drive => {
             visible = false
             root.returnTo = filesScreen
-            root.start(drive)
+            session.start(drive)
         }
         onClosed: home.forceActiveFocus()
     }
@@ -230,7 +113,7 @@ FocusScope {
     LibraryScreen {
         id: plexScreen
         anchors.fill: parent
-        server: plex
+        server: root.plex
         onPlayRequested: (drive, queue, start) => {
             visible = false
             root.returnTo = plexScreen
@@ -242,10 +125,10 @@ FocusScope {
     LibraryScreen {
         id: jellyfinScreen
         anchors.fill: parent
-        server: jellyfin
+        server: root.jellyfin
         signIn: Component {
             JellyfinSignIn {
-                server: jellyfin
+                server: root.jellyfin
                 onCancelled: jellyfinScreen.close()
             }
         }
@@ -255,17 +138,6 @@ FocusScope {
             player.play(drive, queue, 0, start)
         }
         onClosed: home.forceActiveFocus()
-    }
-
-    // the server's "continue watching" and watched marks follow what plays
-    // here
-    Timer {
-        readonly property MediaServer server: player.active && player.drive ? root.libraryServer(player.drive.library) : null
-        interval: 10000
-        repeat: true
-        running: !!server && !player.opening
-        onTriggered: server.report(player.entry.itemId, root.mpv.paused ? "paused" : "playing",
-                                   root.mpv.position, root.mpv.duration)
     }
 
     DiscScreen {
@@ -288,7 +160,7 @@ FocusScope {
         }
         onMenuRequested: {
             visible = false
-            root.openMenus(drive)
+            session.openMenus(drive)
         }
         onExtraRequested: extra => {
             visible = false
@@ -300,16 +172,13 @@ FocusScope {
     SetupScreen {
         id: setup
         anchors.fill: parent
-        check: system
-        passthrough: settings.passthrough
-        discMenus: settings.discMenus
-        onDiscMenusToggled: settings.discMenus = !settings.discMenus
-        onPassthroughToggled: {
-            settings.passthrough = !settings.passthrough
-            system.setPassthroughRule(settings.passthrough)
-        }
+        check: root.system
+        passthrough: session.settings.passthrough
+        discMenus: session.settings.discMenus
+        onDiscMenusToggled: session.settings.discMenus = !session.settings.discMenus
+        onPassthroughToggled: session.togglePassthrough()
         onDone: {
-            settings.setupSeen = true
+            session.settings.setupSeen = true
             home.forceActiveFocus()
         }
     }
@@ -318,15 +187,7 @@ FocusScope {
         id: player
         anchors.fill: parent
         mpv: root.mpv
-        nav: nav
-        onEntryStopped: (entry, position, duration, ended) => {
-            const server = root.libraryServer(drive.library)
-            if (!server || !entry.itemId)
-                return
-            server.report(entry.itemId, "stopped", position, duration)
-            if (ended || position > duration * 0.9)
-                server.scrobble(entry.itemId)
-        }
+        nav: session.nav
         onClosed: wasExtra => {
             if (wasExtra)
                 discScreen.reopen()

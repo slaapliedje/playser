@@ -4,8 +4,12 @@
 #include <QFile>
 #include <QFontDatabase>
 #include <QFileInfo>
+#include <QApplication>
 #include <QGuiApplication>
+#include <QKeyEvent>
+#include <QQuickStyle>
 #include <QQmlComponent>
+#include <QSettings>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -16,7 +20,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <dirent.h>
+#include <memory>
 #include <thread>
 #include <unistd.h>
 
@@ -212,8 +218,17 @@ static int qtKeyForMpv(const QString &name)
 // keys ("type:abc" types), "shot" saves the UI layer and an mpv window screenshot,
 // "suspend" and "resume" act as if the system slept and woke, "quit" exits.
 // For headless UI tests.
-static void runScript(UiRenderer *ui, Mpv *mpv, SleepWatcher *sleep, QStringList steps, const QString &shotDir,
-                      int shot = 0)
+// Where a script's keys go and its screenshots come from: the off-screen
+// Game Mode UI or the desktop window.
+struct ScriptTarget {
+    QObject *context;
+    std::function<void(int)> key;
+    std::function<void(QChar)> text;
+    std::function<QImage()> frame;
+};
+
+static void runScript(const ScriptTarget &ui, Mpv *mpv, SleepWatcher *sleep, QStringList steps,
+                      const QString &shotDir, int shot = 0)
 {
     static const QHash<QString, int> keys = {
         { "up", Qt::Key_Up }, { "down", Qt::Key_Down }, { "left", Qt::Key_Left },
@@ -227,7 +242,7 @@ static void runScript(UiRenderer *ui, Mpv *mpv, SleepWatcher *sleep, QStringList
         bool isNumber = false;
         const double secs = step.toDouble(&isNumber);
         if (isNumber) {
-            QTimer::singleShot(int(secs * 1000), ui, [=] { runScript(ui, mpv, sleep, steps, shotDir, shot); });
+            QTimer::singleShot(int(secs * 1000), ui.context, [=] { runScript(ui, mpv, sleep, steps, shotDir, shot); });
             return;
         }
         if (step == "quit") {
@@ -236,41 +251,76 @@ static void runScript(UiRenderer *ui, Mpv *mpv, SleepWatcher *sleep, QStringList
         }
         if (step == "shot") {
             const QString base = QDir(shotDir).absoluteFilePath(QStringLiteral("shot-%1").arg(++shot, 2, 10, QChar('0')));
-            ui->lastFrame().save(base + "-ui.png");
+            ui.frame().save(base + "-ui.png");
             mpv->screenshot(base + ".png"); // fails while idle (no video)
             qInfo("script: saved %s", qPrintable(base));
             // mpv captures asynchronously: give it time before the next
             // step changes what's on screen
-            QTimer::singleShot(300, ui, [=] { runScript(ui, mpv, sleep, steps, shotDir, shot); });
+            QTimer::singleShot(300, ui.context, [=] { runScript(ui, mpv, sleep, steps, shotDir, shot); });
             return;
         } else if (keys.contains(step)) {
-            ui->deliverKey(keys.value(step));
+            ui.key(keys.value(step));
         } else if ((step == "suspend" || step == "resume") && sleep) {
             sleep->simulate(step == "suspend");
         } else if (step.startsWith("type:")) { // a keyboard's typing
             for (const QChar c : step.mid(5))
-                ui->deliverText(c);
+                ui.text(c);
         } else {
             qWarning("script: unknown step '%s'", qPrintable(step));
         }
     }
 }
 
+// Which interface to show: --ui=gamemode|desktop, else the saved choice
+// (ui/mode in playser.conf), else Game Mode's under gamescope or Steam's Big
+// Picture and the desktop one elsewhere.
+static bool desktopInterface(int argc, char *argv[])
+{
+    QByteArray mode = QSettings("playser", "playser")
+                          .value("ui/mode").toByteArray();
+    for (int i = 1; i < argc; i++) {
+        if (qstrncmp(argv[i], "--ui=", 5) == 0)
+            mode = argv[i] + 5;
+        else if (qstrcmp(argv[i], "--ui") == 0 && i + 1 < argc)
+            mode = argv[i + 1];
+    }
+    if (mode == "desktop")
+        return true;
+    if (mode == "gamemode")
+        return false;
+    const bool gameMode = qgetenv("XDG_CURRENT_DESKTOP").toLower().contains("gamescope")
+        || qEnvironmentVariableIsSet("GAMESCOPE_WAYLAND_DISPLAY")
+        || qgetenv("SteamGamepadUI") == "1" || qgetenv("SteamTenfoot") == "1";
+    return !gameMode;
+}
+
 int main(int argc, char *argv[])
 {
     setupDecryption();
-    // the UI is rendered on the CPU into an mpv overlay (see UiRenderer)
-    QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+    const bool desktop = desktopInterface(argc, argv);
+    // Game Mode: the UI is rendered on the CPU into an mpv overlay (see
+    // UiRenderer). Desktop: a normal window, video through OpenGL
+    // (MpvVideoItem).
+    QQuickWindow::setGraphicsApi(desktop ? QSGRendererInterface::OpenGL : QSGRendererInterface::Software);
 
-    QGuiApplication app(argc, argv);
+    // widgets for the desktop style (Plasma's look, org.kde.desktop)
+    std::unique_ptr<QGuiApplication> application(desktop ? new QApplication(argc, argv)
+                                                          : new QGuiApplication(argc, argv));
+    QGuiApplication &app = *application;
     app.setApplicationName("playser");
     app.setOrganizationName("playser"); // settings: ~/.config/playser/
     app.setApplicationVersion(QStringLiteral(PLAYSER_VERSION));
-    // the same type everywhere: SteamOS's runtime only has DejaVu Sans, and
-    // desktop hosts vary (data/fonts, SIL OFL)
-    const int font = QFontDatabase::addApplicationFont(":/fonts/InterVariable.ttf");
-    if (font >= 0)
-        app.setFont(QFont(QFontDatabase::applicationFontFamilies(font).value(0)));
+    app.setDesktopFileName("io.github.slaapliedje.Playser");
+    if (desktop) {
+        if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE"))
+            QQuickStyle::setStyle("org.kde.desktop");
+    } else {
+        // the same type everywhere: SteamOS's runtime only has DejaVu Sans,
+        // and desktop hosts vary (data/fonts, SIL OFL)
+        const int font = QFontDatabase::addApplicationFont(":/fonts/InterVariable.ttf");
+        if (font >= 0)
+            app.setFont(QFont(QFontDatabase::applicationFontFamilies(font).value(0)));
+    }
     // libmpv requires the C numeric locale; Qt sets the user's
     std::setlocale(LC_NUMERIC, "C");
 
@@ -278,6 +328,7 @@ int main(int argc, char *argv[])
     args.addHelpOption();
     args.addOptions({
         { "fullscreen", "Start fullscreen." },
+        { "ui", "Interface: gamemode or desktop (default: Game Mode's under gamescope).", "name" },
         { "script", "Scripted input for tests.", "steps" },
         { "shot-dir", "Directory for script screenshots.", "dir", "." },
         { "play", "Play a file or URL directly (testing without a drive).", "url" },
@@ -293,7 +344,7 @@ int main(int argc, char *argv[])
     arguments += qEnvironmentVariable("PLAYSER_EXTRA_ARGS").split(' ', Qt::SkipEmptyParts);
     args.process(arguments);
 
-    Mpv mpv(args.isSet("fullscreen"), args.values("mpv-option"));
+    Mpv mpv(args.isSet("fullscreen"), args.values("mpv-option"), desktop);
     mpv.setStereoVideo(args.isSet("stereo"));
     // XR glasses switched between 2D and 3D by hand: follow them
     QTimer displayCheck;
@@ -310,41 +361,74 @@ int main(int argc, char *argv[])
     QObject::connect(&engine, &QQmlEngine::quit, &app, &QGuiApplication::quit);
     quitOnSignals(&app);
     Gamepad gamepad; // outlives the UI, which binds to it
-    UiRenderer ui(&mpv);
-    QObject::connect(&mpv, &Mpv::closeRequested, &app, &QGuiApplication::quit);
-    QObject::connect(&mpv, &Mpv::keyPressed, &ui, [&ui](const QString &name) {
-        if (int key = qtKeyForMpv(name))
-            ui.deliverKey(key);
-    });
-
     MediaServer::installImageAuth(&engine);
-    QQmlComponent component(&engine, "Playser", "Main");
-    QObject *root = component.createWithInitialProperties({
-        { "mpv", QVariant::fromValue(&mpv) }, { "gamepad", QVariant::fromValue(&gamepad) } });
-    auto *rootItem = qobject_cast<QQuickItem *>(root);
-    if (!rootItem) {
-        qCritical("%s", qPrintable(component.errorString()));
-        return 1;
+    std::unique_ptr<UiRenderer> renderer;
+    QObject *root = nullptr;
+    ScriptTarget target;
+    if (desktop) {
+        QQmlComponent component(&engine, "Playser", "DesktopMain");
+        root = component.createWithInitialProperties({
+            { "mpv", QVariant::fromValue(&mpv) }, { "gamepad", QVariant::fromValue(&gamepad) } });
+        auto *window = qobject_cast<QQuickWindow *>(root);
+        if (!window) {
+            qCritical("%s", qPrintable(component.errorString()));
+            return 1;
+        }
+        auto press = [window](int key, const QString &text) {
+            QKeyEvent down(QEvent::KeyPress, key, Qt::NoModifier, text);
+            QCoreApplication::sendEvent(window, &down);
+            QKeyEvent up(QEvent::KeyRelease, key, Qt::NoModifier, text);
+            QCoreApplication::sendEvent(window, &up);
+        };
+        target = { window, [press](int key) { press(key, {}); },
+                   [press](QChar c) { press(0, QString(c)); }, [window] { return window->grabWindow(); } };
+        QObject::connect(&gamepad, &Gamepad::keyPressed, window, [press](int key) { press(key, {}); });
+        if (args.isSet("fullscreen"))
+            window->showFullScreen();
+        else
+            window->show();
+    } else {
+        renderer = std::make_unique<UiRenderer>(&mpv);
+        UiRenderer &ui = *renderer;
+        QObject::connect(&mpv, &Mpv::closeRequested, &app, &QGuiApplication::quit);
+        QObject::connect(&mpv, &Mpv::keyPressed, &ui, [&ui](const QString &name) {
+            if (int key = qtKeyForMpv(name))
+                ui.deliverKey(key);
+        });
+        QQmlComponent component(&engine, "Playser", "Main");
+        root = component.createWithInitialProperties({
+            { "mpv", QVariant::fromValue(&mpv) }, { "gamepad", QVariant::fromValue(&gamepad) } });
+        auto *rootItem = qobject_cast<QQuickItem *>(root);
+        if (!rootItem) {
+            qCritical("%s", qPrintable(component.errorString()));
+            return 1;
+        }
+        ui.setRootItem(rootItem);
+        target = { &ui, [&ui](int key) { ui.deliverKey(key); }, [&ui](QChar c) { ui.deliverText(c); },
+                   [&ui] { return ui.lastFrame(); } };
+        QObject::connect(&gamepad, &Gamepad::keyPressed, &ui, &UiRenderer::deliverKey);
     }
-    ui.setRootItem(rootItem);
     if (args.isSet("play"))
-        QMetaObject::invokeMethod(rootItem, "playUrl", QVariant(args.value("play")));
+        QMetaObject::invokeMethod(root, "playUrl", QVariant(args.value("play")));
     if (args.isSet("play-menu"))
-        QMetaObject::invokeMethod(rootItem, "playMenu", QVariant(args.value("play-menu")));
+        QMetaObject::invokeMethod(root, "playMenu", QVariant(args.value("play-menu")));
     if (args.isSet("play-playlists"))
-        QMetaObject::invokeMethod(rootItem, "playPlaylists", QVariant(args.value("play-playlists")));
+        QMetaObject::invokeMethod(root, "playPlaylists", QVariant(args.value("play-playlists")));
 
-    QObject::connect(&gamepad, &Gamepad::keyPressed, &ui, &UiRenderer::deliverKey);
     gamepad.start();
 
     if (args.isSet("script"))
-        runScript(&ui, &mpv, root->findChild<SleepWatcher *>(), args.value("script").split(','),
+        runScript(target, &mpv, root->findChild<SleepWatcher *>(), args.value("script").split(','),
                   args.value("shot-dir"));
 
     const int ret = app.exec();
-    QMetaObject::invokeMethod(rootItem, "shutdown");
+    QMetaObject::invokeMethod(root, "shutdown");
     gamepad.requestInterruption();
     gamepad.wait();
+    // the desktop window's video item frees mpv's render context, which
+    // must happen before mpv goes
+    if (desktop)
+        delete root;
     endHelpers();
     // mpv's teardown (~Mpv, after the UI and its settings) waits for a disc
     // still opening, and libmmbd waits forever for the helper just ended:

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import Playser
+import "DiscRows.js" as DiscRows
 
 // What to play from a disc: resume, play all and the episodes of a series,
 // or resume / start over for a film, and the disc's extras (from the
@@ -68,43 +69,7 @@ FocusScope {
         list.positionViewAtBeginning()
     }
 
-    // the catalogue's kinds of extra; the generic "Extra" and "Other" go unsaid
-    readonly property var typeLabels: ({
-        "DeletedScene": "Deleted scene", "Featurette": "Featurette", "Trailer": "Trailer",
-        "Interview": "Interview", "Short": "Short", "Music": "Music", "Scene": "Scene"
-    })
-
-    readonly property var rows: {
-        const r = []
-        if (showingExtras) {
-            extras.forEach(e => r.push({
-                label: e.title || "Untitled", extra: e,
-                detail: [typeLabels[e.type], Theme.formatTime(e.seconds)].filter(x => x).join("  ·  ") }))
-            return r
-        }
-        if (resume)
-            r.push({ label: "Resume", index: resume.index, start: resume.position,
-                     url: series ? "" : (resume.url || ""),
-                     detail: (series && episodes[resume.index] ? episodes[resume.index].title + "  ·  " : "")
-                             + Theme.formatTime(resume.position) })
-        if (series) {
-            r.push({ label: "Play all", detail: episodes.length + " episodes", index: 0, start: 0 })
-            if (drive && (drive.kind === "dvd" || drive.kind === "bluray"))
-                r.push({ label: "Disc menu", detail: "", menu: true })
-            if (extras.length)
-                r.push({ label: "Extras", detail: extras.length + "", extras: true })
-            episodes.forEach((e, i) => r.push({
-                label: (i + 1) + ".  " + e.title, detail: Theme.formatTime(e.seconds), index: i, start: 0,
-                watching: !!resume && resume.index === i }))
-        } else {
-            r.push({ label: resume ? "Play from the beginning" : "Play", detail: "", index: 0, start: 0 })
-            if (drive && (drive.kind === "dvd" || drive.kind === "bluray"))
-                r.push({ label: "Disc menu", detail: "", menu: true })
-            if (extras.length)
-                r.push({ label: "Extras", detail: extras.length + "", extras: true })
-        }
-        return r
-    }
+    readonly property var rows: DiscRows.rows(drive, resume, showingExtras, Theme.formatTime)
 
     Keys.onEscapePressed: back()
     Keys.onBackPressed: back()
