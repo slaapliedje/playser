@@ -75,7 +75,8 @@ FocusScope {
                 : check.scsiGeneric ? "MakeMKV can reach " + (check.opticalDrives === 1 ? "the drive." : "the drives.")
                 : "SteamOS doesn't load the Linux \"sg\" driver MakeMKV needs. Once, in Desktop Mode, open "
                   + "Konsole and run:\n    sudo modprobe sg\n    echo sg | sudo tee /etc/modules-load.d/sg.conf\n"
-                  + "then unplug the drive and plug it back in."
+                  + "then unplug the drive and plug it back in. SteamOS updates can undo this: "
+                  + "if this appeared after an update, run the two commands again."
         },
         {
             ok: root.uhdOk(),
