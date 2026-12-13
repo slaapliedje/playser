@@ -281,6 +281,49 @@ void DiscMonitor::ensureMounted(const QVariantMap &drive)
     });
 }
 
+void DiscMonitor::eject(const QVariantMap &drive)
+{
+    const QString device = drive.value("device").toString();
+    const QString drivePath = drive.value("path").toString();
+    const QString blockPath = drive.value("block").toString();
+    if (drivePath.isEmpty())
+        return;
+    if (drive.value("mountPoint").toString().isEmpty() || blockPath.isEmpty()) {
+        ejectDrive(drivePath, device);
+        return;
+    }
+    QDBusMessage msg = QDBusMessage::createMethodCall(kService, blockPath, kFsIface, "Unmount");
+    msg << QVariantMap{};
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(msg), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, drivePath, device](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        const QDBusPendingReply<> reply = *w;
+        if (reply.isError()) {
+            qWarning("udisks: unmounting %s failed: %s", qPrintable(device), qPrintable(reply.error().message()));
+            emit ejectFailed(device, reply.error().message());
+            return;
+        }
+        ejectDrive(drivePath, device);
+    });
+}
+
+void DiscMonitor::ejectDrive(const QString &drivePath, const QString &device)
+{
+    QDBusMessage msg = QDBusMessage::createMethodCall(kService, drivePath, kDriveIface, "Eject");
+    msg << QVariantMap{};
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(msg), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, device](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        const QDBusPendingReply<> reply = *w;
+        if (reply.isError()) {
+            qWarning("udisks: ejecting %s failed: %s", qPrintable(device), qPrintable(reply.error().message()));
+            emit ejectFailed(device, reply.error().message());
+        }
+        scheduleRefresh();
+    });
+}
+
 void DiscMonitor::identify(const QString &blockPath, const QString &device, const QString &discId,
                            const QString &mountPoint)
 {

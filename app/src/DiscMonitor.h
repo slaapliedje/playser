@@ -41,12 +41,16 @@ public:
     // mountFailed()). Blu-ray menus need it: libbluray's BD-J can't read
     // everything a disc's Java wants straight from the device (UDF).
     Q_INVOKABLE void ensureMounted(const QVariantMap &drive);
+    // Opens the drive's tray (unmounting the disc first if it's mounted);
+    // ejectFailed() if the drive won't.
+    Q_INVOKABLE void eject(const QVariantMap &drive);
 
 signals:
     void drivesChanged();
     void availableChanged();
     void mounted(const QString &device, const QString &mountPoint);
     void mountFailed(const QString &device);
+    void ejectFailed(const QString &device, const QString &message);
 
 private slots:
     void onInterfacesChanged();
@@ -65,6 +69,7 @@ private:
 
     void scheduleRefresh();
     void mount(const QString &blockPath);
+    void ejectDrive(const QString &drivePath, const QString &device);
     void identify(const QString &blockPath, const QString &device, const QString &discId,
                   const QString &mountPoint);
 

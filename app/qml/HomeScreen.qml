@@ -29,6 +29,29 @@ FocusScope {
     }
 
     readonly property var drives: monitor.drives
+    // the selected card, if it's a drive (not Files or a library)
+    readonly property var currentDrive: list.currentIndex >= 0 && list.currentIndex < drives.length
+                                        ? drives[list.currentIndex] : null
+
+    property string ejectMessage: ""
+    function eject(drive) {
+        if (root.check)
+            root.check.stopUhdChecks() // MakeMKV may be reading it
+        ejectMessage = ""
+        monitor.eject(drive)
+    }
+    Connections {
+        target: root.monitor
+        function onEjectFailed(device, message) {
+            root.ejectMessage = "The drive at " + device + " wouldn't open: " + message
+            ejectMessageTimer.restart()
+        }
+    }
+    Timer {
+        id: ejectMessageTimer
+        interval: 6000
+        onTriggered: root.ejectMessage = ""
+    }
 
     Text {
         id: heading
@@ -62,6 +85,14 @@ FocusScope {
             focused: ListView.isCurrentItem && root.activeFocus
         }
 
+        // X: a drive's tray opens
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Backspace && root.currentDrive) {
+                root.eject(root.currentDrive)
+                event.accepted = true
+            }
+        }
+
         Keys.onReturnPressed: {
             const d = model[currentIndex]
             if (d.files)
@@ -88,8 +119,17 @@ FocusScope {
             { buttons: ["south"], text: "Play" },
             { buttons: ["dpadH"], text: "Choose" },
             { buttons: ["start"], text: "Setup" },
-            { buttons: ["east"], text: "Exit" },
-        ]
+        ].concat(root.currentDrive ? [{ buttons: ["west"], text: "Eject" }] : [])
+         .concat([{ buttons: ["east"], text: "Exit" }])
+    }
+
+    Text {
+        anchors { left: parent.left; right: parent.right; bottom: hints.top; margins: Theme.margin }
+        visible: root.ejectMessage !== ""
+        text: root.ejectMessage
+        color: Theme.warning
+        font.pixelSize: Theme.fontSmall
+        wrapMode: Text.Wrap
     }
 
     // B asks first: a second B after leaving a disc shouldn't close the app
