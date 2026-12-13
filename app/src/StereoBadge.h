@@ -9,11 +9,11 @@
 #include "OverlayEncoder.h"
 
 // A "3D" logo in the top-right corner, shown while 3D glasses are
-// connected. It is an extruded block of layers, each further in front of
-// the screen than the one behind it: on a side-by-side display every layer
-// is drawn shifted towards the nose by half its depth in each eye, so the
-// logo stands out of the screen as an object; flat elsewhere. Its own mpv
-// overlay, over the UI's.
+// connected and a 3D disc is in (Main.qml). It is an extruded block of
+// layers, each further in front of the screen than the one behind it: on a
+// side-by-side display every layer is drawn shifted towards the nose by half
+// its depth in each eye, so the logo stands out of the screen as an object;
+// flat elsewhere. Its own mpv overlay, over the UI's.
 class StereoBadge : public QObject
 {
     Q_OBJECT
