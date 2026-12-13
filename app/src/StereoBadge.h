@@ -8,8 +8,8 @@
 #include "Mpv.h"
 #include "OverlayEncoder.h"
 
-// A "3D" logo in the top-right corner, shown while 3D glasses are
-// connected and a 3D disc is in (Main.qml). It is an extruded block of
+// A "3D" logo in the top-right corner, shown while 3D glasses are in
+// side-by-side mode and a 3D disc is in (Main.qml). It is an extruded block of
 // layers, each further in front of the screen than the one behind it: on a
 // side-by-side display every layer is drawn shifted towards the nose by half
 // its depth in each eye, so the logo stands out of the screen as an object;

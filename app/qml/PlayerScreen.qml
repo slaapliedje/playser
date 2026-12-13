@@ -352,6 +352,15 @@ FocusScope {
             case Qt.Key_Right: navSeek(30); return true
             case Qt.Key_PageUp: nav.action("previous"); showOsd(); return true
             case Qt.Key_PageDown: nav.action("next"); showOsd(); return true
+            // a disc played through its menus: one press shouldn't lose
+            // the film (its place is kept either way)
+            case Qt.Key_Escape:
+            case Qt.Key_Back:
+                if (nav.menus) {
+                    leaveConfirm.open()
+                    return true
+                }
+                break
             }
         }
         if (!nav.menus)

@@ -372,6 +372,7 @@ void Mpv::setSideBySide(const QSize &size)
         setMpvProperty("fullscreen", m_fullscreen);
     }
     applyStereo();
+    emit sideBySideChanged();
 }
 
 void Mpv::setStereoVideo(bool on, bool baseRight)

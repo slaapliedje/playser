@@ -36,6 +36,8 @@ class Mpv : public QObject
     Q_PROPERTY(QString passthrough READ passthrough WRITE setPassthrough NOTIFY passthroughChanged)
     // 3D glasses connected (in 2D or 3D mode): 3D discs play in 3D
     Q_PROPERTY(bool stereoDisplay READ stereoDisplay NOTIFY stereoDisplayChanged)
+    // that display is in side-by-side 3D mode (setSideBySide)
+    Q_PROPERTY(bool sideBySide READ sideBySide NOTIFY sideBySideChanged)
 
 public:
     // Transfer function overlays must be encoded with: the display's when
@@ -140,6 +142,7 @@ signals:
     void tracksChanged();
     void passthroughChanged();
     void stereoDisplayChanged();
+    void sideBySideChanged();
     void osdSizeChanged();
     void videoGeometryChanged();
     void transferChanged();
