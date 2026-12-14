@@ -270,6 +270,25 @@ void DiscNav::opened(NavContext *ctx, unsigned generation)
     m_palette.clear();
     m_mpv->setStallCheck(false);
     emit activeChanged();
+    // 3D glasses in 2D: switched to 3D first. They drop off for about two
+    // seconds, taking the display and their sound with them, which stalls
+    // a stream started meanwhile: it starts once they're back
+    if (discnav_has_stereo(ctx->nav) && m_mpv->switchGlassesTo3D()) {
+        auto started = std::make_shared<bool>(false);
+        auto start = [this, ctx, generation, started] {
+            if (*started)
+                return;
+            *started = true;
+            if (generation == m_generation && m_ctx == ctx)
+                load();
+        };
+        connect(m_mpv, &Mpv::sideBySideChanged, this, [this, start] {
+            if (m_mpv->sideBySide())
+                QTimer::singleShot(1000, this, start); // and their sound settles
+        }, Qt::SingleShotConnection);
+        QTimer::singleShot(8000, this, start); // in case they don't come back
+        return;
+    }
     load();
 }
 

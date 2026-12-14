@@ -85,6 +85,10 @@ public:
     // The video being loaded is 3D (H.264 MVC), decoded side by side by
     // libedge264mvc; baseRight: its base view is the right eye.
     void setStereoVideo(bool on, bool baseRight = false);
+    // glasses in 2D asked for 3D (VitureGlasses), to be set back to 2D when
+    // the stereo video ends. True if asked: the display goes away for about
+    // two seconds and comes back side by side (sideBySideChanged).
+    bool switchGlassesTo3D();
     // A display that can show 3D is connected (XR glasses, in 2D or 3D mode).
     void setStereoDisplay(bool on)
     {

@@ -378,6 +378,14 @@ void Mpv::setSideBySide(const QSize &size)
     emit sideBySideChanged();
 }
 
+bool Mpv::switchGlassesTo3D()
+{
+    if (!m_stereoDisplay || sideBySide() || m_embedded || !VitureGlasses::setSideBySide(true))
+        return false;
+    m_glassesSwitched = true;
+    return true;
+}
+
 void Mpv::setStereoVideo(bool on, bool baseRight)
 {
     baseRight &= on;
@@ -385,11 +393,8 @@ void Mpv::setStereoVideo(bool on, bool baseRight)
         return;
     m_stereoVideo = on;
     m_baseRight = baseRight;
-    // glasses in 2D: switch them to 3D for it, and back afterwards (left
-    // alone if they were in 3D already)
-    if (on && m_stereoDisplay && !sideBySide() && !m_embedded)
-        m_glassesSwitched = VitureGlasses::setSideBySide(true);
-    else if (!on && m_glassesSwitched) {
+    // glasses switched to 3D for it (switchGlassesTo3D): back to 2D after
+    if (!on && m_glassesSwitched) {
         m_glassesSwitched = false;
         VitureGlasses::setSideBySide(false);
     }
