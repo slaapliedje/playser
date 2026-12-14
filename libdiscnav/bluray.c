@@ -59,6 +59,7 @@ struct nav_impl {
     pthread_mutex_t lock;       /* guards bd and the state below */
     pthread_cond_t wake;
     BLURAY *bd;
+    char device[512];           /* as opened (mvc_new: reading 3D ahead) */
     char title[64];
     unsigned gen;               /* bumped on every user action */
     bool stopped;
@@ -633,7 +634,7 @@ static int next_unit(nav_stream_t *s)
             nav->still_until = 0;
             nav->title_ended = false;
             if (!s->got_data && nav->stereo && nav->dep_count && !s->mvc) {
-                s->mvc = mvc_new(nav->bd, read_lock, read_unlock, nav);
+                s->mvc = mvc_new(nav->bd, nav->device, read_lock, read_unlock, nav);
                 s->dep_item = -1;
             }
             if (s->mvc && s->dep_item != nav->playitem) {
@@ -1057,6 +1058,7 @@ static nav_impl_t *open_disc(const char *device, const char *lang, bool menus,
     pthread_mutex_init(&nav->olock, NULL);
     pthread_cond_init(&nav->wake, NULL);
 
+    snprintf(nav->device, sizeof(nav->device), "%s", device);
     nav->bd = bd_open(device, NULL);
     const BLURAY_DISC_INFO *di = nav->bd ? bd_get_disc_info(nav->bd) : NULL;
     if (!di || !di->bluray_detected) {

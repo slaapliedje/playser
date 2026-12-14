@@ -102,7 +102,7 @@ qt_add_resources(playser fonts
     FILES data/fonts/InterVariable.ttf)
 
 target_link_libraries(playser PRIVATE
-    Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::OpenGL Qt6::DBus Qt6::Network Qt6::WebSockets PkgConfig::MPV PkgConfig::SDL3 ZLIB::ZLIB udfread discnav)
+    Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::OpenGL Qt6::DBus Qt6::Network Qt6::WebSockets PkgConfig::MPV PkgConfig::SDL3 ZLIB::ZLIB discnav udfread) # discnav uses udfread (mvc.c)
 
 include(GNUInstallDirs)
 install(TARGETS playser RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

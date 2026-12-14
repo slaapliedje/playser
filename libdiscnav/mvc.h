@@ -19,8 +19,11 @@ int mvc_dep_clips(BLURAY *bd, int playlist, char clips[][6], int max);
 typedef struct mvc mvc_t;
 
 /* `read_lock`/`read_unlock` are taken around every read of the dependent
- * clip, which goes through `bd` (the caller's lock for it). */
-mvc_t *mvc_new(BLURAY *bd, void (*read_lock)(void *), void (*read_unlock)(void *), void *user);
+ * clip, which goes through `bd` (the caller's lock for it). `device`: what
+ * `bd` was opened from; a device or image is read ahead in disc order (see
+ * mvc.c), a directory isn't. */
+mvc_t *mvc_new(BLURAY *bd, const char *device, void (*read_lock)(void *), void (*read_unlock)(void *),
+               void *user);
 void mvc_free(mvc_t *m);
 
 /* The dependent clip of the play item now playing ("" or NULL: none, the

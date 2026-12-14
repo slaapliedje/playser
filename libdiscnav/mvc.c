@@ -12,6 +12,16 @@
  *   interleaved (the SSIF); read separately in small pieces the drive seeks
  *   between them and falls behind, so the dependent clip is read ahead in
  *   large chunks.
+ * - Even in large chunks the drive passes over each stretch of the disc
+ *   twice, once per view, skipping the other's blocks: on a slim drive at
+ *   2x that is slower than the film (2026-12-13, Go 2: a 2 s wait every
+ *   5 s of film). So before a chunk of the dependent clip is read, the
+ *   stretch of the disc it spans is read straight through, both views'
+ *   blocks, into the page cache (read_ahead): the dependent clip's chunk
+ *   and libbluray's base view then come from memory, and the drive reads
+ *   the disc once, in order. Only for a device or image (a mounted disc's
+ *   files have their own caches); its layout comes from libudfread, which
+ *   the program links (as libbluray reads the device: open and pread).
  * - Decrypted files (bd_open_file_dec) read in whole 6144-byte units.
  * - FFmpeg's h264 parser (mpegts) starts a new frame at an SEI, SPS, PPS or
  *   AUD after slices: the dependent view's SEI and parameter sets go before
@@ -21,10 +31,13 @@
 #define _GNU_SOURCE
 #include "mvc.h"
 
+#include <fcntl.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <libbluray/filesystem.h>
 
@@ -36,6 +49,21 @@
 #define LOCKED_UNITS 170       /* units read per lock taken (~1 MB) */
 #define MAX_QUEUE 8192          /* a chunk of a still scene holds hundreds */
 #define TS_SECOND 90000
+#define SECTOR 2048
+#define AHEAD_PIECE (1 << 20)   /* read_ahead's reads */
+#define AHEAD_MAX (96 << 20)    /* a stretch longer than this isn't interleaved as expected */
+
+/* libudfread, as the program links it (Playser builds it in; its header
+ * isn't installed with libbluray) */
+typedef struct udfread udfread;
+typedef struct udfread_file UDFFILE;
+udfread *udfread_init(void);
+int udfread_open(udfread *, const char *path);
+void udfread_close(udfread *);
+UDFFILE *udfread_file_open(udfread *, const char *path);
+void udfread_file_close(UDFFILE *);
+int64_t udfread_file_size(UDFFILE *);
+uint32_t udfread_file_lba(UDFFILE *, uint32_t file_block);
 
 /* DISCNAV_MVC_DEBUG=1: the merge's decisions on stderr */
 static bool debug_on(void)
@@ -213,9 +241,17 @@ struct mvc {
     au_t *queue;                /* its access units read ahead, in decoding order */
     int queued, queue_cap;
     uint8_t *chunk;
+
+    /* the disc read ahead in order (read_ahead): a device or image */
+    udfread *udf;
+    UDFFILE *dep_udf;           /* the dependent clip, for its disc addresses */
+    int disc_fd;
+    uint32_t ahead_from, ahead_to; /* sectors read ahead last */
+    uint8_t *ahead_buf;
 };
 
-mvc_t *mvc_new(BLURAY *bd, void (*read_lock)(void *), void (*read_unlock)(void *), void *user)
+mvc_t *mvc_new(BLURAY *bd, const char *device, void (*read_lock)(void *), void (*read_unlock)(void *),
+               void *user)
 {
     mvc_t *m = calloc(1, sizeof(*m));
     if (!m)
@@ -229,7 +265,52 @@ mvc_t *mvc_new(BLURAY *bd, void (*read_lock)(void *), void (*read_unlock)(void *
     m->lock = read_lock;
     m->unlock = read_unlock;
     m->user = user;
+    m->disc_fd = -1;
+    struct stat st;
+    if (device && stat(device, &st) == 0 && !S_ISDIR(st.st_mode)) {
+        m->udf = udfread_init();
+        m->ahead_buf = malloc(AHEAD_PIECE);
+        if (m->udf && m->ahead_buf && udfread_open(m->udf, device) >= 0)
+            m->disc_fd = open(device, O_RDONLY | O_CLOEXEC);
+        if (m->disc_fd < 0) {
+            if (m->udf)
+                udfread_close(m->udf);
+            m->udf = NULL;
+        }
+        DEBUG("reading %s ahead in disc order: %s\n", device, m->disc_fd >= 0 ? "yes" : "no");
+    }
     return m;
+}
+
+/* Reads the stretch of the disc that the dependent clip's next `want` bytes
+ * span (from `pos`), both views' blocks, into the page cache. */
+static void read_ahead(mvc_t *m, int64_t pos, size_t want)
+{
+    if (m->disc_fd < 0 || !m->dep_udf || !want)
+        return;
+    int64_t size = udfread_file_size(m->dep_udf);
+    if (pos >= size)
+        return;
+    int64_t last = pos + (int64_t)want - 1 < size ? pos + (int64_t)want - 1 : size - 1;
+    uint32_t from = udfread_file_lba(m->dep_udf, (uint32_t)(pos / SECTOR));
+    uint32_t to = udfread_file_lba(m->dep_udf, (uint32_t)(last / SECTOR));
+    if (!from || !to || to < from || (uint64_t)(to - from) * SECTOR > AHEAD_MAX)
+        return;
+    /* and the base view's blocks past the last dependent ones */
+    to += (to - from) / 2 + 1;
+    if (from >= m->ahead_from && from < m->ahead_to)
+        from = m->ahead_to; /* the rest was read last time */
+    if (from >= to)
+        return;
+    for (uint32_t at = from; at < to;) {
+        uint32_t n = AHEAD_PIECE / SECTOR < to - at ? AHEAD_PIECE / SECTOR : to - at;
+        if (pread(m->disc_fd, m->ahead_buf, (size_t)n * SECTOR, (off_t)at * SECTOR) <= 0)
+            break;
+        at += n;
+    }
+    DEBUG("read the disc ahead: sectors %u..%u\n", from, to);
+    m->ahead_from = from < m->ahead_from || !m->ahead_to ? from : m->ahead_from;
+    m->ahead_to = to;
 }
 
 static void clear_queue(mvc_t *m)
@@ -256,6 +337,13 @@ void mvc_free(mvc_t *m)
     if (!m)
         return;
     close_dep(m);
+    if (m->dep_udf)
+        udfread_file_close(m->dep_udf);
+    if (m->udf)
+        udfread_close(m->udf);
+    if (m->disc_fd >= 0)
+        close(m->disc_fd);
+    free(m->ahead_buf);
     free(m->out.p);
     free(m->vpes.p);
     free(m->dpes.p);
@@ -270,6 +358,7 @@ void mvc_reset(mvc_t *m)
     m->positioned = false;
     m->retry_dts = 0;
     m->eof = false;
+    m->ahead_from = m->ahead_to = 0;
     clear_queue(m);
 }
 
@@ -286,11 +375,20 @@ void mvc_set_clip(mvc_t *m, const char *clip)
         m->dep->close(m->dep);
         m->dep = NULL;
     }
+    if (m->dep_udf) {
+        udfread_file_close(m->dep_udf);
+        m->dep_udf = NULL;
+    }
     mvc_reset(m);
     snprintf(m->clip, sizeof(m->clip), "%s", clip);
     if (*clip) {
         char path[64];
         snprintf(path, sizeof(path), "BDMV/STREAM/%s.m2ts", clip);
+        if (m->udf) {
+            char abs[72];
+            snprintf(abs, sizeof(abs), "/%s", path);
+            m->dep_udf = udfread_file_open(m->udf, abs);
+        }
         m->dep = bd_open_file_dec(m->bd, path);
         m->dep_size = m->dep ? m->dep->seek(m->dep, 0, SEEK_END) : 0;
         if (m->dep)
@@ -357,6 +455,12 @@ static void dep_parse(mvc_t *m, const uint8_t *buf, size_t n)
  * lock per ~1 MB. Returns the bytes read. */
 static size_t dep_read(mvc_t *m, size_t want)
 {
+    if (m->disc_fd >= 0 && !m->eof) {
+        m->lock(m->user);
+        int64_t pos = m->dep->seek(m->dep, 0, SEEK_CUR);
+        m->unlock(m->user);
+        read_ahead(m, pos, want);
+    }
     size_t total = 0;
     while (total < want && !m->eof) {
         size_t got = 0;
