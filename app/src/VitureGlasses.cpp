@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSettings>
 #include <QtEndian>
 
 #include <fcntl.h>
@@ -13,6 +14,7 @@
 namespace {
 
 constexpr quint16 kVendor = 0x35ca;
+const QString kLeftIn3D = QStringLiteral("glasses/in3DByPlayser");
 
 quint16 crc16(const char *data, int size)
 {
@@ -89,5 +91,15 @@ bool VitureGlasses::setSideBySide(bool on)
         }
         ::close(fd);
     }
+    // left in 3D by a Playser that was killed: back to 2D when it next
+    // starts (restoreAfterCrash)
+    if (sent)
+        QSettings(QStringLiteral("playser"), QStringLiteral("playser")).setValue(kLeftIn3D, on);
     return sent;
+}
+
+void VitureGlasses::restoreAfterCrash()
+{
+    if (QSettings(QStringLiteral("playser"), QStringLiteral("playser")).value(kLeftIn3D).toBool())
+        setSideBySide(false);
 }

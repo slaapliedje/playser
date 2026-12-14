@@ -175,6 +175,7 @@ private:
     void setOverlaySlot(int id, const QImage &image, const QRect &dst);
     void sendOverlay(int id, const QImage &image, const QRect &dst);
     void applyStereo();
+    void glassesTo2D();
     void updateOsdSize();
     void updateVideoRect();
     void checkAudioStall();
@@ -202,6 +203,7 @@ private:
     bool m_stereoVideo = false;
     bool m_baseRight = false;
     bool m_glassesSwitched = false; // to 3D by us, for 3D video: back to 2D after
+    bool m_glassesTo2D = false; // to switch back once nothing plays
     bool m_stereoDisplay = false;
     QString m_glassesAudio;
     QHash<QString, QString> m_stereoOptions; // as last set by applyStereo

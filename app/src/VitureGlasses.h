@@ -26,4 +26,8 @@ namespace VitureGlasses {
 // (main.cpp's display check follows it).
 bool setSideBySide(bool on);
 
+// Back to 2D if a Playser that was killed or crashed left them in 3D: at
+// start.
+void restoreAfterCrash();
+
 }

@@ -28,6 +28,7 @@
 
 #include "Gamepad.h"
 #include "Mpv.h"
+#include "VitureGlasses.h"
 #include "MediaServer.h"
 #include "SleepWatcher.h"
 #include "UiRenderer.h"
@@ -356,6 +357,7 @@ int main(int argc, char *argv[])
     };
     QObject::connect(&displayCheck, &QTimer::timeout, &mpv, checkDisplay);
     displayCheck.start(2000);
+    VitureGlasses::restoreAfterCrash();
     checkDisplay();
     QQmlEngine engine;
     QObject::connect(&engine, &QQmlEngine::quit, &app, &QGuiApplication::quit);

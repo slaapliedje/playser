@@ -234,11 +234,13 @@ Mpv::Mpv(bool fullscreen, const QStringList &options, bool embedded, QObject *pa
 
 Mpv::~Mpv()
 {
-    if (m_glassesSwitched)
-        VitureGlasses::setSideBySide(false);
     mpv_set_wakeup_callback(m_mpv, nullptr, nullptr);
     // waits for pending commands, so overlay bitmaps are still alive here
     mpv_terminate_destroy(m_mpv);
+    // after mpv is gone: the glasses' display and sound drop off while they
+    // switch, and pulled from under mpv's output that crashed it
+    if (m_glassesSwitched || m_glassesTo2D)
+        VitureGlasses::setSideBySide(false);
 }
 
 void Mpv::load(const QString &url, const QVariantMap &options, double start)
@@ -381,8 +383,24 @@ void Mpv::setSideBySide(const QSize &size)
     emit sideBySideChanged();
 }
 
+// The glasses drop off for about two seconds while they switch, taking the
+// display and their sound with them: switched only with nothing playing
+// (mpv crashed when they went while a film was stopping, 2026-12-14)
+void Mpv::glassesTo2D()
+{
+    if (!m_glassesTo2D || !m_idle)
+        return;
+    m_glassesTo2D = false;
+    VitureGlasses::setSideBySide(false);
+}
+
 bool Mpv::switchGlassesTo3D()
 {
+    if (m_glassesTo2D) { // still to go back to 2D: stay in 3D instead
+        m_glassesTo2D = false;
+        m_glassesSwitched = true;
+        return false;
+    }
     if (!m_stereoDisplay || sideBySide() || m_embedded || !VitureGlasses::setSideBySide(true))
         return false;
     m_glassesSwitched = true;
@@ -396,10 +414,12 @@ void Mpv::setStereoVideo(bool on, bool baseRight)
         return;
     m_stereoVideo = on;
     m_baseRight = baseRight;
-    // glasses switched to 3D for it (switchGlassesTo3D): back to 2D after
+    // glasses switched to 3D for it (switchGlassesTo3D): back to 2D after,
+    // once playback has stopped (glassesTo2D)
     if (!on && m_glassesSwitched) {
         m_glassesSwitched = false;
-        VitureGlasses::setSideBySide(false);
+        m_glassesTo2D = true;
+        glassesTo2D();
     }
     applyStereo();
 }
@@ -588,7 +608,7 @@ void Mpv::processEvents()
             const bool has = p->format != MPV_FORMAT_NONE;
             switch (ev->reply_userdata) {
             case PropPause: m_paused = has && *static_cast<int *>(p->data); emit pausedChanged(); break;
-            case PropIdle: m_idle = has && *static_cast<int *>(p->data); emit idleChanged(); break;
+            case PropIdle: m_idle = has && *static_cast<int *>(p->data); glassesTo2D(); emit idleChanged(); break;
             case PropTimePos: m_position = has ? *static_cast<double *>(p->data) : 0; emit positionChanged(); break;
             case PropDuration: m_duration = has ? *static_cast<double *>(p->data) : 0; emit durationChanged(); break;
             case PropTitle:
