@@ -37,6 +37,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <libbluray/filesystem.h>
@@ -277,7 +278,7 @@ mvc_t *mvc_new(BLURAY *bd, const char *device, void (*read_lock)(void *), void (
                 udfread_close(m->udf);
             m->udf = NULL;
         }
-        DEBUG("reading %s ahead in disc order: %s\n", device, m->disc_fd >= 0 ? "yes" : "no");
+        fprintf(stderr, "discnav: 3D read in disc order: %s\n", m->disc_fd >= 0 ? "yes" : "no");
     }
     return m;
 }
@@ -300,6 +301,8 @@ static void read_ahead(mvc_t *m, int64_t pos, size_t want)
     to += (to - from) / 2 + 1;
     if (from >= m->ahead_from && from < m->ahead_to)
         from = m->ahead_to; /* the rest was read last time */
+    else
+        m->ahead_from = from; /* elsewhere: a new stretch */
     if (from >= to)
         return;
     for (uint32_t at = from; at < to;) {
@@ -309,7 +312,6 @@ static void read_ahead(mvc_t *m, int64_t pos, size_t want)
         at += n;
     }
     DEBUG("read the disc ahead: sectors %u..%u\n", from, to);
-    m->ahead_from = from < m->ahead_from || !m->ahead_to ? from : m->ahead_from;
     m->ahead_to = to;
 }
 
@@ -487,6 +489,7 @@ static int64_t dep_probe(mvc_t *m, int64_t offset)
         offset = 0;
     clear_queue(m);
     m->eof = false;
+    m->ahead_from = m->ahead_to = 0;
     m->lock(m->user);
     m->dep->seek(m->dep, offset, SEEK_SET);
     m->unlock(m->user);
@@ -502,6 +505,8 @@ static int64_t dep_probe(mvc_t *m, int64_t offset)
  * search over the file (DTS grows with the offset). */
 static void dep_seek(mvc_t *m, int64_t dts)
 {
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
     int64_t lo = 0, hi = m->dep_size;
     int64_t dlo = dep_probe(m, 0), dhi = -1;
     int64_t start = 0;
@@ -527,11 +532,14 @@ static void dep_seek(mvc_t *m, int64_t dts)
     }
     clear_queue(m);
     m->eof = false;
+    m->ahead_from = m->ahead_to = 0;
     m->lock(m->user);
     m->dep->seek(m->dep, start / UNIT * UNIT, SEEK_SET);
     m->unlock(m->user);
     m->positioned = true;
-    DEBUG("dependent clip from %lld (for DTS %lld)\n", (long long)start, (long long)dts);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    fprintf(stderr, "discnav: 3D view found at %lld MB in %.1f s\n", (long long)(start >> 20),
+            (double)(t1.tv_sec - t0.tv_sec) + (t1.tv_nsec - t0.tv_nsec) / 1e9);
 }
 
 /* The dependent access unit for the base picture with these times, taken
