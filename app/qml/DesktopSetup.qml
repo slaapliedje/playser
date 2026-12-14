@@ -37,6 +37,7 @@ Kirigami.ScrollablePage {
         check: root.session.system
         passthrough: root.session.settings.passthrough
         discMenus: root.session.settings.discMenus
+        steamQuiet: root.session.settings.steamQuiet
     }
 
     // which interface opens: read at startup (main.cpp)
@@ -98,6 +99,13 @@ Kirigami.ScrollablePage {
                 Kirigami.FormData.label: "Disc menus:"
                 checked: root.session.settings.discMenus
                 onToggled: root.session.settings.discMenus = checked
+            }
+            QQC2.Switch {
+                Kirigami.FormData.label: "Mute Steam notifications:"
+                checked: root.session.settings.steamQuiet
+                onToggled: root.session.settings.steamQuiet = checked
+                QQC2.ToolTip.text: "Turns on Steam's Do Not Disturb while something plays. Needs Steam's debug port, which Decky Loader opens."
+                QQC2.ToolTip.visible: hovered
             }
             QQC2.ComboBox {
                 Kirigami.FormData.label: "Interface:"

@@ -177,6 +177,8 @@ FocusScope {
         passthrough: session.settings.passthrough
         discMenus: session.settings.discMenus
         onDiscMenusToggled: session.settings.discMenus = !session.settings.discMenus
+        steamQuiet: session.settings.steamQuiet
+        onSteamQuietToggled: session.settings.steamQuiet = !session.settings.steamQuiet
         onPassthroughToggled: session.togglePassthrough()
         onDone: {
             session.settings.setupSeen = true

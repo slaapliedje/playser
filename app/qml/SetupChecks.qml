@@ -11,6 +11,7 @@ QtObject {
     required property SystemCheck check
     property bool passthrough: false
     property bool discMenus: true
+    property bool steamQuiet: true
 
     // one sentence per drive about 4K UHD discs
     function uhdText() {
@@ -66,6 +67,7 @@ QtObject {
             ok: !root.passthrough ? null : !check.passthroughRule ? false
                 : check.passthroughRulePending ? null : true,
             title: "Audio passthrough (optional)",
+            setting: "passthrough",
             text: !root.passthrough
                 ? "Off: audio is decoded and sent as PCM (up to 7.1), which works with any TV or receiver. "
                   + "Turn on to send Dolby and DTS tracks to your receiver as they are, for Atmos and DTS:X."
@@ -79,9 +81,18 @@ QtObject {
         {
             ok: null,
             title: "Disc menus",
+            setting: "menus",
             text: root.discMenus
                 ? "On: DVDs and Blu-rays start with their own menus, as on a player. If a Blu-ray's menus can't run, the film plays."
                 : "Off: a disc's page opens instead, where Play starts the main feature and Disc menu its menus."
+        },
+        {
+            ok: null,
+            title: "Steam notifications",
+            setting: "quiet",
+            text: root.steamQuiet
+                ? "Muted: Steam's Do Not Disturb is on while something plays (with Decky Loader installed)."
+                : "Shown: friends' and chat notifications can appear over a film."
         },
     ]
 }

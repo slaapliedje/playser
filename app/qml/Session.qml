@@ -120,6 +120,8 @@ Item {
         property bool passthrough: false
         // DVDs start with their own menus (setup screen)
         property bool discMenus: true
+        // Steam's Do Not Disturb while something plays (setup screen)
+        property bool steamQuiet: true
     }
 
     // codecs sent undecoded when on; one the receiver can't take fails to
@@ -181,6 +183,7 @@ Item {
     // Steam's Game Mode screensaver (or the desktop's) would otherwise cover
     // the film
     ScreenSaverInhibitor { inhibited: root.player.active && !root.mpv.paused }
+    SteamQuiet { quiet: settings.steamQuiet && root.player.active }
 
     // the server's "continue watching" and watched marks follow what plays
     // here

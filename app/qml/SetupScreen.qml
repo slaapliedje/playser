@@ -11,9 +11,11 @@ FocusScope {
     required property SystemCheck check
     property bool passthrough: false
     property bool discMenus: true
+    property bool steamQuiet: true
     signal done()
     signal passthroughToggled()
     signal discMenusToggled()
+    signal steamQuietToggled()
 
     visible: false
 
@@ -38,6 +40,7 @@ FocusScope {
         check: root.check
         passthrough: root.passthrough
         discMenus: root.discMenus
+        steamQuiet: root.steamQuiet
     }
     readonly property var items: checks.items
 
@@ -87,8 +90,12 @@ FocusScope {
                         font.pixelSize: Theme.fontMedium
                         font.weight: Font.DemiBold
                     }
+                    // a setting's description while its button is chosen, or when
+                    // something is wrong
                     Text {
                         width: parent.width
+                        visible: !modelData.setting || modelData.ok === false
+                                 || modelData.setting === buttons.model[buttons.currentIndex]
                         text: modelData.text
                         color: Theme.textDim
                         font.pixelSize: Theme.fontSmall
@@ -100,7 +107,7 @@ FocusScope {
         }
     }
 
-    // Check again | Passthrough | Disc menus | Done, left/right to choose
+    // Check again | Passthrough | Disc menus | Notifications | Done, left/right to choose
     ListView {
         id: buttons
         anchors { left: parent.left; bottom: parent.bottom; margins: Theme.margin }
@@ -108,8 +115,8 @@ FocusScope {
         height: 72 * Theme.scale
         orientation: ListView.Horizontal
         spacing: Theme.spacing
-        model: ["Check again", "passthrough", "menus", "Done"]
-        currentIndex: 3
+        model: ["Check again", "passthrough", "menus", "quiet", "Done"]
+        currentIndex: 4
         delegate: Rectangle {
             required property string modelData
             required property int index
@@ -125,6 +132,7 @@ FocusScope {
                 anchors.centerIn: parent
                 text: modelData === "passthrough" ? (root.passthrough ? "Passthrough: On" : "Passthrough: Off")
                     : modelData === "menus" ? (root.discMenus ? "Disc menus: On" : "Disc menus: Off")
+                    : modelData === "quiet" ? (root.steamQuiet ? "Steam notifications: Muted" : "Steam notifications: Shown")
                     : modelData
                 color: Theme.text
                 font.pixelSize: Theme.fontMedium
@@ -139,6 +147,8 @@ FocusScope {
                 root.passthroughToggled()
             else if (currentIndex === 2)
                 root.discMenusToggled()
+            else if (currentIndex === 3)
+                root.steamQuietToggled()
             else
                 root.close()
         }
