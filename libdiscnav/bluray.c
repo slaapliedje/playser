@@ -1113,6 +1113,35 @@ nav_impl_t *bd_nav_open(const char *device, const char *lang,
     return nav;
 }
 
+/* The main film's playlist: the longest of the disc's titles, and on a 3D
+ * disc the longest with a 3D (dependent view) sub-path, as a 3D player's
+ * menu would choose. -1 if none. */
+static int main_playlist(BLURAY *bd)
+{
+    const BLURAY_DISC_INFO *di = bd_get_disc_info(bd);
+    const bool want3d = di && di->content_exist_3D;
+    uint32_t n = bd_get_titles(bd, TITLES_RELEVANT, 0);
+    int best = -1, best3d = -1;
+    uint64_t len = 0, len3d = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        BLURAY_TITLE_INFO *ti = bd_get_title_info(bd, i, 0);
+        if (!ti)
+            continue;
+        if (ti->duration > len) {
+            len = ti->duration;
+            best = (int)ti->playlist;
+        }
+        char clips[32][6];
+        if (want3d && ti->duration > len3d && mvc_dep_clips(bd, (int)ti->playlist, clips, 32) > 0) {
+            len3d = ti->duration;
+            best3d = (int)ti->playlist;
+        }
+        bd_free_title_info(ti);
+    }
+    /* a 3D cut much shorter than the longest title is an extra */
+    return best3d >= 0 && len3d * 10 >= len * 9 ? best3d : best;
+}
+
 nav_impl_t *bd_playlists_open(const char *device, const char *lang, const int *playlists, int count,
                               int first, double seconds,
                               discnav_event_fn on_event, discnav_log_fn on_log, void *user)
@@ -1127,6 +1156,9 @@ nav_impl_t *bd_playlists_open(const char *device, const char *lang, const int *p
     if (nav->queue) {
         memcpy(nav->queue, playlists, sizeof(int) * count);
         nav->queue_len = count;
+        for (int i = 0; i < count; i++)
+            if (nav->queue[i] < 0 && (nav->queue[i] = main_playlist(nav->bd)) >= 0)
+                logf_(nav, 0, "main film: %05d.mpls", nav->queue[i]);
     }
     bd_get_event(nav->bd, NULL); /* events (streams, chapters) without bd_play() */
     if (!nav->queue || !start_playlist(nav, first, seconds)) {

@@ -50,13 +50,16 @@ FocusScope {
         active = true
         forceActiveFocus()
         // a Blu-ray's episodes play on one open of the disc (each open
-        // would redo AACS, seconds to a minute); mpv opens anything else
-        const playlists = d.kind === "bluray" && queue.length > 1 ? queue.map(e => {
+        // would redo AACS, seconds to a minute), and a 3D film with 3D
+        // glasses there for both views (bd://: the main film, -1); mpv
+        // opens anything else
+        const stereo = d.kind === "bluray" && !!d.disc && !!d.disc.stereo && mpv.stereoDisplay
+        const playlists = d.kind === "bluray" && (queue.length > 1 || stereo) ? queue.map(e => {
             const m = /^bd:\/\/mpls\/(\d+)$/.exec(e.url || "")
-            return m ? parseInt(m[1]) : -1
+            return m ? parseInt(m[1]) : stereo && e.url === "bd://" ? -1 : -2
         }) : []
         queueStart = start || 0
-        if (playlists.length && playlists.every(p => p >= 0)) {
+        if (playlists.length && playlists.every(p => p >= -1)) {
             index = i || 0
             opening = true
             nav.openPlaylists(d.device, playlists, index, start || 0)

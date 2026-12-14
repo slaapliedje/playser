@@ -61,7 +61,8 @@ discnav_t *discnav_open(const char *device, const char *lang,
 /* Opens a Blu-ray without its menus and plays these playlists in turn
  * (00042.mpls is 42; e.g. a series' episodes), from `seconds` into
  * playlists[first]: one open for all of them, no AACS handshake between
- * titles. Each playlist is a title (discnav_get_position's title is its
+ * titles. -1 in the list: the main film (the longest title; on a 3D disc
+ * the longest 3D one). Each playlist is a title (discnav_get_position's title is its
  * 1-based place in the list); DISCNAV_EVENT_STOP after the last. Chapter
  * skips go on to the next or previous playlist at either end. NULL on
  * failure (or a DVD). */
