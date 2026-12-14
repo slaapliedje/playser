@@ -42,6 +42,7 @@ qt_add_qml_module(playser
     SOURCES
         src/Mpv.h src/Mpv.cpp
         src/MpvVideoItem.h src/MpvVideoItem.cpp
+        src/VitureGlasses.h src/VitureGlasses.cpp
         src/UiRenderer.h src/UiRenderer.cpp
         src/OverlayEncoder.h src/OverlayEncoder.cpp
         src/ScreenSaverInhibitor.h src/ScreenSaverInhibitor.cpp

@@ -196,6 +196,7 @@ private:
     QSize m_sbsSize;
     bool m_stereoVideo = false;
     bool m_baseRight = false;
+    bool m_glassesSwitched = false; // to 3D by us, for 3D video: back to 2D after
     bool m_stereoDisplay = false;
     QString m_glassesAudio;
     QHash<QString, QString> m_stereoOptions; // as last set by applyStereo

@@ -526,8 +526,10 @@ Hobbit* 3D; the 3D TVs (an LG and a Panasonic plasma) come later.
   glasses; seeks resume in 2-3 s; a floating 3D logo on the home screen.
   libbluray patch: BD-J S3D configurations (Warner's 3D menus).
 - ⬜ 3D TVs (half side-by-side / top-and-bottom), subtitles at the disc's
-  depth, anaglyph, 3D files; a 3D on/off setting; switching VITURE glasses
-  to 3D from the app (closed SDK; the Pro's protocol is unknown).
+  depth, anaglyph, 3D files; a 3D on/off setting.
+- ✅ **VITURE glasses switched to 3D by Playser** (2026-12-13, Pro): a 3D
+  disc switches glasses that are in 2D to side-by-side, and back to 2D when
+  it closes (VitureGlasses.cpp; protocol in spike-results.md 0f, part 4).
 Requested by a user. Test gear: passive and active 3D glasses, VR
 headsets, VITURE XR glasses.
 - **Decoding:** 3D Blu-rays carry the second eye as H.264 MVC

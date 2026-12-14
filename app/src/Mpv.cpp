@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Mpv.h"
+#include "VitureGlasses.h"
 
 #include <cmath>
 #include <cstring>
@@ -230,6 +231,8 @@ Mpv::Mpv(bool fullscreen, const QStringList &options, bool embedded, QObject *pa
 
 Mpv::~Mpv()
 {
+    if (m_glassesSwitched)
+        VitureGlasses::setSideBySide(false);
     mpv_set_wakeup_callback(m_mpv, nullptr, nullptr);
     // waits for pending commands, so overlay bitmaps are still alive here
     mpv_terminate_destroy(m_mpv);
@@ -382,6 +385,14 @@ void Mpv::setStereoVideo(bool on, bool baseRight)
         return;
     m_stereoVideo = on;
     m_baseRight = baseRight;
+    // glasses in 2D: switch them to 3D for it, and back afterwards (left
+    // alone if they were in 3D already)
+    if (on && m_stereoDisplay && !sideBySide() && !m_embedded)
+        m_glassesSwitched = VitureGlasses::setSideBySide(true);
+    else if (!on && m_glassesSwitched) {
+        m_glassesSwitched = false;
+        VitureGlasses::setSideBySide(false);
+    }
     applyStereo();
 }
 

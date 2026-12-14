@@ -416,3 +416,28 @@ Product implications:
   `flatpak/patches/libbluray-s3d-configurations.patch`.
 - A BD-J menu can come with no video at all: mpv waits for data, so the
   opening screen must give way when the menu's graphics appear.
+
+### 0f, part 4 — switching VITURE glasses between 2D and 3D (2026-12-13, Go 2)
+
+- No VITURE SDK needed. The glasses' control interface (USB interface 1,
+  `/dev/hidrawN`, 64-byte reports with report ID 0; writable by the
+  logged-in user through the uaccess ACL) takes VITURE's "MCU" frame:
+  `FF FE`, CRC-16/CCITT-FALSE (0x1021, init 0xFFFF) big-endian over bytes
+  4..end, length LE (bytes after the length field up to and including the
+  end marker: 13 + data), 8 zero bytes, command LE, counter LE, data, `03`.
+  The other length reading in the community notes (total − 8) gets no
+  reply.
+- Command 0x07 reads the mode, 0x08 sets it: data `'1'` (0x31) 1920x1080,
+  `'2'` (0x32) 3840x1080 side by side. Replies start `FF FD`, echo the
+  command at 14, then status (0 = done) and the mode.
+- Checked on the VITURE Pro (35ca:101d): set 3D, the display changed to
+  3840x1080 within two seconds (Playser's display check followed it), read
+  back `'2'`; set 2D, back to 1920x1080, read back `'1'`.
+- The XR Gaming plugin's driver can do this too, but only with its paid
+  licence (`sbs` feature); writing `sbs_mode=enable` to
+  `/dev/shm/xr_driver_control` without it does nothing.
+- Sources for the frame: go-macos/iokit (BSD-3-Clause), bfvogel/
+  viture-webxr-extension (MIT), SDNick484/xrdome issue 110 (commands 0x07
+  and 0x08, from obs-nyan-real-3dof). Newer glasses (the Beast, 0x12xx) use
+  a different frame.
+
