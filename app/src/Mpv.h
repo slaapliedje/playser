@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QElapsedTimer>
 #include <QImage>
 #include <QObject>
 #include <QRect>
@@ -221,6 +222,10 @@ private:
     bool m_loaded = false;
     bool m_seeking = false;
     bool m_pausedForCache = false;
+    QElapsedTimer m_cacheWait; // since playback paused to wait for data
+    qint64 m_frameDrops = 0, m_decoderDrops = 0; // mpv's counts (per file)
+    qint64 m_newFrameDrops = 0, m_newDecoderDrops = 0; // not logged yet
+    QElapsedTimer m_dropReport;
     bool m_hasAudio = false;
     QString m_spdif;
     double m_lastPosition = -1;

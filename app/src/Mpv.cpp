@@ -14,6 +14,7 @@ enum PropId : uint64_t {
     PropPause = 1, PropIdle, PropTimePos, PropDuration, PropTitle, PropChapter,
     PropChapterList, PropTrackList, PropOsdDimensions, PropVideoParams,
     PropSeeking, PropPausedForCache, PropAudioId, PropSpdif, PropTargetParams,
+    PropFrameDrops, PropDecoderDrops,
 };
 
 // passthrough found the audio output in use: retry after this long, by when
@@ -220,6 +221,8 @@ Mpv::Mpv(bool fullscreen, const QStringList &options, bool embedded, QObject *pa
     mpv_observe_property(m_mpv, PropTargetParams, "video-target-params", MPV_FORMAT_NODE);
     mpv_observe_property(m_mpv, PropSeeking, "seeking", MPV_FORMAT_FLAG);
     mpv_observe_property(m_mpv, PropPausedForCache, "paused-for-cache", MPV_FORMAT_FLAG);
+    mpv_observe_property(m_mpv, PropFrameDrops, "frame-drop-count", MPV_FORMAT_INT64);
+    mpv_observe_property(m_mpv, PropDecoderDrops, "decoder-frame-drop-count", MPV_FORMAT_INT64);
     mpv_observe_property(m_mpv, PropAudioId, "current-tracks/audio/id", MPV_FORMAT_INT64);
     mpv_observe_property(m_mpv, PropSpdif, "audio-spdif", MPV_FORMAT_STRING);
 
@@ -608,7 +611,38 @@ void Mpv::processEvents()
                 break;
             }
             case PropSeeking: m_seeking = has && *static_cast<int *>(p->data); break;
-            case PropPausedForCache: m_pausedForCache = has && *static_cast<int *>(p->data); break;
+            case PropPausedForCache: {
+                const bool waiting = has && *static_cast<int *>(p->data);
+                if (waiting == m_pausedForCache)
+                    break;
+                m_pausedForCache = waiting;
+                // a pause to wait for data: the log says how long, and where
+                if (waiting) {
+                    m_cacheWait.start();
+                    qInfo("playback: waiting for data at %.1f s", m_position);
+                } else if (m_cacheWait.isValid()) {
+                    qInfo("playback: went on after %.1f s", m_cacheWait.elapsed() / 1000.0);
+                }
+                break;
+            }
+            // frames dropped (shown too late; or by the decoder, too slow):
+            // summed up at most every 10 s
+            case PropFrameDrops:
+            case PropDecoderDrops: {
+                const qint64 count = has ? *static_cast<int64_t *>(p->data) : 0;
+                qint64 &last = ev->reply_userdata == PropFrameDrops ? m_frameDrops : m_decoderDrops;
+                if (count > last)
+                    (ev->reply_userdata == PropFrameDrops ? m_newFrameDrops : m_newDecoderDrops) += count - last;
+                last = count;
+                if ((m_newFrameDrops || m_newDecoderDrops)
+                    && (!m_dropReport.isValid() || m_dropReport.elapsed() >= 10000)) {
+                    qInfo("video: %lld frames dropped, %lld by the decoder (at %.1f s)",
+                          m_newFrameDrops, m_newDecoderDrops, m_position);
+                    m_newFrameDrops = m_newDecoderDrops = 0;
+                    m_dropReport.start();
+                }
+                break;
+            }
             case PropAudioId: m_hasAudio = has; break;
             case PropSpdif: m_spdif = has ? QString::fromUtf8(*static_cast<char **>(p->data)) : QString(); break;
             case PropVideoParams:

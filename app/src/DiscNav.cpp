@@ -37,6 +37,12 @@ const QStringList kBdSegmentOptions = {
     "cache=no", "demuxer-readahead-secs=0.5", "sid=no",
 };
 
+// While a film plays (no menu shown), read well ahead: a slow drive (a slim
+// one on USB, or 3D's second view read from elsewhere on the disc) then
+// doesn't pause the picture. Menus keep the segment options' short
+// read-ahead, so a button's jump throws little away.
+constexpr double kFilmReadaheadSecs = 12;
+
 // the disc's menu graphics, under the UI (UiRenderer: overlay 1)
 constexpr int kMenuOverlay = 0;
 
@@ -447,6 +453,7 @@ void DiscNav::load()
     // the stream waits about a second: read further ahead than that
     if (stereo)
         options.replaceInStrings(QStringLiteral("demuxer-readahead-secs=0.5"), QStringLiteral("demuxer-readahead-secs=4"));
+    m_readahead = -1; // the new segment starts with its options' (applyReadahead)
     m_mpv->loadFile(QStringLiteral("discnav://"), options);
 }
 
@@ -520,6 +527,16 @@ void DiscNav::onEndFile(const QString &reason)
         load();
 }
 
+void DiscNav::applyReadahead()
+{
+    if (m_loadPending || m_inMenu)
+        return; // a menu keeps its segment's short read-ahead
+    if (m_readahead != kFilmReadaheadSecs) {
+        m_readahead = kFilmReadaheadSecs;
+        m_mpv->setMpvProperty(QStringLiteral("demuxer-readahead-secs"), kFilmReadaheadSecs);
+    }
+}
+
 // The VM's choice of streams, applied once mpv lists them (MPEG-PS streams
 // show up only when their first packet does).
 void DiscNav::applyTracks()
@@ -532,6 +549,7 @@ void DiscNav::applyTracks()
         m_inMenu = t.in_menu;
         emit inMenuChanged();
     }
+    applyReadahead();
     int title = 0;
     double seconds;
     if (!discnav_get_position(m_ctx->nav, &title, &seconds, nullptr))

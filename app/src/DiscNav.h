@@ -111,6 +111,7 @@ private:
     void onFileLoaded();
     void onEndFile(const QString &reason);
     void applyTracks();
+    void applyReadahead();
     void scheduleOverlay();
     void renderOverlay();
     void playSounds();
@@ -124,6 +125,7 @@ private:
     bool m_menus = true;
     int m_title = 0;
     bool m_loadPending = false;
+    double m_readahead = -1; // set during the segment (applyReadahead); -1: its options'
     int m_errors = 0;
     qint64 m_aid = -2, m_sid = -2; // last selected (-2: none yet, -1: off)
     int m_forcedOnly = -1;
