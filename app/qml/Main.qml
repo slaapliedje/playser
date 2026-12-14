@@ -46,10 +46,9 @@ FocusScope {
     readonly property MediaServer jellyfin: session.jellyfin
     readonly property SystemCheck system: session.system
 
-    // 3D glasses in 3D (side-by-side) mode and a 3D disc in: a 3D logo,
-    // standing out of the screen
-    readonly property bool stereoDiscIn: root.discs.drives.some(d => d.hasMedia && d.disc && d.disc.stereo)
-    StereoBadge { mpv: root.mpv; shown: home.visible && root.mpv.sideBySide && root.stereoDiscIn }
+    // 3D glasses in 3D (side-by-side) mode: a 3D logo, standing out of
+    // the screen
+    StereoBadge { mpv: root.mpv; shown: home.visible && root.mpv.sideBySide }
     Connections {
         target: root.discs
         function onDrivesChanged() {

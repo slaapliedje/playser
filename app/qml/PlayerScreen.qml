@@ -388,8 +388,12 @@ FocusScope {
         }
         switch (event.key) {
         case Qt.Key_Escape:
-        case Qt.Key_Back:
-            root.close(); break
+        case Qt.Key_Back: // a disc asks first, as through its menus
+            if (root.drive && (root.drive.kind === "dvd" || root.drive.kind === "bluray"))
+                leaveConfirm.open()
+            else
+                root.close()
+            break
         case Qt.Key_Return:
         case Qt.Key_Enter:
         case Qt.Key_Space:
