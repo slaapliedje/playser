@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "SteamQuiet.h"
 
-#include <QElapsedTimer>
+#include <QCoreApplication>
 #include <QEventLoop>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -35,9 +35,17 @@ SteamQuiet::SteamQuiet(QObject *parent)
     // left on by a Playser that didn't get to turn it off
     if (settings().value(kTurnedOnKey).toBool())
         turnOff();
+    // quitting: before anything else shuts down (stopping a stuck stream
+    // can take until Steam kills the app)
+    connect(qApp, &QCoreApplication::aboutToQuit, this, &SteamQuiet::restoreNow);
 }
 
 SteamQuiet::~SteamQuiet()
+{
+    restoreNow();
+}
+
+void SteamQuiet::restoreNow()
 {
     if (!settings().value(kTurnedOnKey).toBool())
         return;
@@ -47,8 +55,10 @@ SteamQuiet::~SteamQuiet()
     bool finished = false;
     evaluate(QStringLiteral("(() => { %1 f.SetUserDoNotDisturb(false); return 'off' })()").arg(kStore),
              [&](const QString &result) {
-                 if (result == QLatin1String("off"))
+                 if (result == QLatin1String("off")) {
                      settings().remove(kTurnedOnKey);
+                     qInfo("steam: do not disturb off");
+                 }
                  finished = true;
                  loop.quit();
              });

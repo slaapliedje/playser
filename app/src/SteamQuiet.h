@@ -41,6 +41,8 @@ private:
     void evaluate(const QString &expression, std::function<void(const QString &)> done);
     void turnOn();
     void turnOff();
+    // turns it off and waits (up to 1.5 s) for Steam: when quitting
+    void restoreNow();
 
     QNetworkAccessManager *m_network;
     bool m_quiet = false;
