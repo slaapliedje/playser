@@ -32,8 +32,14 @@ const QStringList kDvdSegmentOptions = {
 // Blu-ray segments: M2TS (192-byte packets, which lavf's mpegts detects);
 // little read-ahead so a user's jump flushes little; frame threading stays
 // (UHD HEVC needs it).
+// probe-info=nostreams: the streams from the clip's table, not from their
+// first packets. A menu over a still (Mad Max 3D) sends a few seconds of
+// data and then nothing while it waits for a button, and its subtitle and
+// audio streams have no packets in them: waiting for those, mpv never
+// finished opening it, black and silent (2026-12-20)
 const QStringList kBdSegmentOptions = {
     "demuxer-lavf-format=mpegts", "demuxer-lavf-probesize=5000000", "demuxer-lavf-analyzeduration=1",
+    "demuxer-lavf-probe-info=nostreams",
     "cache=no", "demuxer-readahead-secs=0.5", "sid=no",
 };
 
